@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Rato" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/amarillo</item>
+        <item name="android:colorAccent">#FFC629</item>
+        <item name="android:statusBarColor">@color/amarillo</item>
+        <item name="android:navigationBarColor">#151C21</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

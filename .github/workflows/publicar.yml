@@ -1,0 +1,35 @@
+name: Publicar
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'test/**', 'build.sh', '.github/workflows/publicar.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: publicar
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Herramientas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openjdk-21-jdk-headless aapt zipalign apksigner dalvik-exchange libandroid-json-java zip
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-33" "platforms;android-35" > /dev/null || true
+          mkdir -p lib
+          for n in 33 35; do cp "$ANDROID_HOME/platforms/android-$n/android.jar" "lib/android-$n.jar"; done
+      - name: Pruebas
+        run: ./probar.sh
+      - name: Compilar y firmar
+        env:
+          CLAVE: ${{ secrets.FIRMA }}
+        run: |
+          [ -n "$CLAVE" ] || { echo "::error::Falta el secreto FIRMA en Settings > Secrets and variables > Actions"; exit 1; }
+          printf '%s' "$CLAVE" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/firma.jks"
+          VERSION=$((GITHUB_RUN_NUMBER + 1)) FIRMA="$RUNNER_TEMP/firma.jks" ./build.sh
+          rm "$RUNNER_TEMP/firma.jks"
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v1.$GITHUB_RUN_NUMBER" out/Rato.apk --target "$GITHUB_SHA" --title "Rato 1.$GITHUB_RUN_NUMBER" --notes "$(git log -1 --pretty=%B)"
