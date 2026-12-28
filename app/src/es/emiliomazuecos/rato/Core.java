@@ -206,37 +206,48 @@ final class Core {
         return r;
     }
 
+    /** Un objetivo mide tiempo (en ms) o, si metric es "unlocks", desbloqueos del móvil. */
+    static boolean unlocks(JSONObject ver) { return "unlocks".equals(ver.optString("metric")); }
+    static long measure(JSONObject day, JSONObject ver) {
+        return unlocks(ver) ? day.optLong("u") : used(day, ver.optJSONArray("apps"));
+    }
+
     /** Media de los hasta 7 días anteriores a d con datos; -1 si no hay ninguno. */
-    static long average(JSONObject days, LocalDate d, JSONArray apps) {
+    static long average(JSONObject days, LocalDate d, JSONObject ver) {
         long s = 0; int n = 0;
         for (int i = 1; i <= 7; i++) {
             JSONObject x = days.optJSONObject(d.minusDays(i).toString());
-            if (x != null) { s += used(x, apps); n++; }
+            if (x != null) { s += measure(x, ver); n++; }
         }
         return n == 0 ? -1 : s / n;
     }
 
-    /** Límite en ms que rige ese día; -1 si aún no se puede calcular. */
+    /** Límite que rige ese día, en ms o desbloqueos; -1 si aún no se puede calcular. */
     static long target(JSONObject days, JSONObject ver, LocalDate d) {
         if ("beat".equals(ver.optString("mode"))) {
-            long avg = average(days, d, ver.optJSONArray("apps"));
+            long avg = average(days, d, ver);
             if (avg < 0) return -1;
             long t = avg * (100 - ver.optInt("pct")) / 100;
-            return Math.max(5 * MIN, t / MIN * MIN);
+            return unlocks(ver) ? Math.max(5, t) : Math.max(5 * MIN, t / MIN * MIN);
         }
+        if (unlocks(ver)) return ver.optInt("n");
         return ver.optInt("min") * MIN;
     }
 
     static void saveGoal(JSONObject st, JSONObject in, LocalDate today, String newId) throws JSONException {
         JSONArray apps = in.optJSONArray("apps");
         String name = in.optString("name").trim();
-        boolean beat = "beat".equals(in.optString("mode"));
+        boolean beat = "beat".equals(in.optString("mode")), unl = unlocks(in);
+        if (unl) apps = new JSONArray().put(ALL);
+        int n = in.optInt("n");
         int min = in.optInt("min"), pct = in.optInt("pct");
         if (apps == null || apps.length() == 0 || name.isEmpty()) throw new JSONException("objetivo sin apps o sin nombre");
-        if (!beat && (min < 1 || min > 1440)) throw new JSONException("minutos fuera de rango");
+        if (unl && !beat && (n < 1 || n > 999)) throw new JSONException("desbloqueos fuera de rango");
+        if (!unl && !beat && (min < 1 || min > 1440)) throw new JSONException("minutos fuera de rango");
         if (beat && (pct < 0 || pct > 90)) throw new JSONException("porcentaje fuera de rango");
         JSONObject ver = new JSONObject().put("from", today.toString()).put("apps", apps)
                 .put("mode", beat ? "beat" : "limit").put("min", min).put("pct", pct);
+        if (unl) ver.put("metric", "unlocks").put("n", n);
         JSONArray goals = st.getJSONArray("goals");
         String id = in.optString("id");
         for (int i = 0; i < goals.length(); i++) {
@@ -266,7 +277,7 @@ final class Core {
         JSONObject r = new JSONObject().put("d", d.toString()).put("s", "none");
         JSONObject ver = versionFor(goal, d.toString()), day = days.optJSONObject(d.toString());
         if (ver == null || day == null) return r;
-        long t = target(days, ver, d), u = used(day, ver.optJSONArray("apps"));
+        long t = target(days, ver, d), u = measure(day, ver);
         r.put("used", u).put("target", t);
         if (t < 0) return r;
         return r.put("s", u > t ? "over" : live && u >= t * NEAR ? "near" : "ok");
@@ -289,6 +300,7 @@ final class Core {
         return new JSONObject().put("id", goal.getString("id")).put("name", goal.getString("name"))
                 .put("apps", ver.getJSONArray("apps")).put("mode", ver.getString("mode"))
                 .put("min", ver.optInt("min")).put("pct", ver.optInt("pct"))
+                .put("metric", unlocks(ver) ? "unlocks" : "time").put("n", ver.optInt("n"))
                 .put("today", now).put("week", week).put("streak", run).put("best", best)
                 .put("met", met).put("done", done);
     }
@@ -315,7 +327,11 @@ final class Core {
             Alert a = new Alert();
             a.goalId = id;
             long t = r.getLong("target"), u = r.getLong("used");
-            if (level == 2) {
+            if (unlocks(versionFor(g, today.toString()))) {
+                a.title = g.getString("name") + (level == 2 ? ": límite superado" : t == u ? ": has llegado al límite"
+                        : t - u == 1 ? ": queda 1" : ": quedan " + (t - u));
+                a.text = "Llevas " + u + " de " + t + (t == 1 ? " desbloqueo hoy." : " desbloqueos hoy.");
+            } else if (level == 2) {
                 a.title = g.getString("name") + ": límite superado";
                 a.text = "Llevas " + dur(u) + " y tu límite de hoy son " + dur(t) + ".";
             } else {
@@ -340,6 +356,12 @@ final class Core {
             if (level >= 2) continue;
             long t = r.getLong("target"), u = r.getLong("used");
             long left = (level == 1 ? t : (long) (t * NEAR)) - u;
+            if (unlocks(versionFor(g, today.toString()))) {
+                // No se puede prever cuándo desbloquearás: se mira más a menudo si falta poco
+                long w = (left <= 3 ? 2 : 5) * MIN;
+                if (best < 0 || w < best) best = w;
+                continue;
+            }
             JSONArray apps = versionFor(g, today.toString()).getJSONArray("apps");
             boolean inUse = ALL.equals(apps.optString(0));
             for (int k = 0; k < apps.length(); k++) inUse |= foreground.contains(apps.optString(k));

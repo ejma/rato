@@ -34,9 +34,11 @@ const total = (d, apps) => {
 };
 const rank = d => { const x = day(d); return x ? Object.entries(x.a).map(([p, v]) => ({ p, ms: v[0], n: v[1] })).sort((a, b) => b.ms - a.ms) : []; };
 // Media de los días terminados con datos entre hace "from" y hace "to" días
-const avg = (from, to, apps) => {
+const avg = (from, to, apps) => mean(from, to, d => total(d, apps));
+const avgUnl = (from, to) => mean(from, to, d => day(d).u || 0);
+const mean = (from, to, val) => {
   let s = 0, n = 0;
-  for (let i = from; i <= to; i++) { const d = back(S.today, i); if (day(d)) { s += total(d, apps); n++; } }
+  for (let i = from; i <= to; i++) { const d = back(S.today, i); if (day(d)) { s += val(d); n++; } }
   return n ? { ms: s / n, n } : null;
 };
 
@@ -69,9 +71,12 @@ const tape = (date, apps, h, col) => {
 const hrs = '<div class="hrs"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>24 h</span></div>';
 
 /* ---- piezas ---- */
-const goalStatus = t => {
+const unl = x => x.metric === 'unlocks';
+const amount = (x, v) => unl(x) ? plural(v, 'desbloqueo', 'desbloqueos') : dur(v);
+const goalStatus = (g, t) => {
   if (t.s === 'none') return ['mut', 'Reuniendo datos'];
   const left = t.target - t.used;
+  if (unl(g)) return [t.s, t.s === 'over' ? '✕ ' + -left + ' de más' : (t.s === 'near' ? '! ' : '✓ ') + (left ? (left === 1 ? 'Queda 1' : 'Quedan ' + left) : 'Al límite')];
   if (t.s === 'over') return ['over', '✕ ' + dur(Math.max(M, -left)) + ' de más'];
   return [t.s, (t.s === 'near' ? '! ' : '✓ ') + (left < M ? 'Al límite' : 'Quedan ' + dur(left))];
 };
@@ -81,13 +86,13 @@ const meter = (t, cls) => {
   return `<div class="meter ${cls}"><u style="width:${Math.min(100, t.used / max * 100)}%"></u>${t.s === 'over' ? `<s style="left:${lim}%"></s>` : ''}</div>`;
 };
 const goalRow = (g, week) => {
-  const [c, txt] = goalStatus(g.today), t = g.today;
+  const [c, txt] = goalStatus(g, g.today), t = g.today;
   return `<button class="goal" data-go="goal" data-id="${esc(g.id)}">
     <div class="row"><span class="nm">${esc(g.name)}</span><span class="st ${c}">${txt}</span></div>
     ${meter(t, c)}
-    <div class="row sm mut"><span>${t.target > 0 ? dur(t.used) + ' de ' + dur(t.target) : 'Hace falta un día completo para calcular tu media'}</span><span>${g.streak ? 'Racha de ' + plural(g.streak, 'día', 'días') : ''}</span></div>
+    <div class="row sm mut"><span>${t.target > 0 ? (unl(g) ? t.used : dur(t.used)) + ' de ' + amount(g, t.target) : 'Hace falta un día completo para calcular tu media'}</span><span>${g.streak ? 'Racha de ' + plural(g.streak, 'día', 'días') : ''}</span></div>
     ${week ? `<div class="week">${g.week.map((w, i) => `<div class="${i === 6 ? 't ' : ''}"><span class="${w.s === 'none' ? 'mut' : w.s}" aria-label="${short(w.d)}: ${{ ok: 'cumplido', near: 'cerca del límite', over: 'superado', none: 'sin datos' }[w.s]}">${w.s === 'over' ? CROSS : w.s === 'none' || i === 6 ? '' : TICK}</span>${wd(w.d)}</div>`).join('')}</div>
-    <p class="sm mut" style="margin-top:8px">${g.mode === 'beat' ? (g.pct ? `Un ${g.pct} % menos que tu media de 7 días` : 'No superar tu media de 7 días') : 'Límite fijo de ' + dur(g.min * M) + ' al día'}${g.done ? `. Cumplido ${g.met} de ${plural(g.done, 'día', 'días')}, mejor racha: ${g.best}` : ''}.</p>` : ''}
+    <p class="sm mut" style="margin-top:8px">${g.mode === 'beat' ? (g.pct ? `Un ${g.pct} % menos que tu media de 7 días` : 'No superar tu media de 7 días') : 'Límite fijo de ' + amount(g, unl(g) ? g.n : g.min * M) + ' al día'}${g.done ? `. Cumplido ${g.met} de ${plural(g.done, 'día', 'días')}, mejor racha: ${g.best}` : ''}.</p>` : ''}
   </button>`;
 };
 const appRows = (list, max) => list.map(x => `<button class="app" data-go="app" data-id="${esc(x.p)}">${ic(x.p)}<span style="min-width:0"><span class="nm" style="display:block">${esc(name(x.p))}</span><span class="thin" style="display:block;width:${x.ms / max * 100}%"></span></span><span class="tm">${dur(x.ms)}</span></button>`).join('');
@@ -118,7 +123,7 @@ const V = {
   },
   objetivos() {
     return `<header><h1>Objetivos</h1></header>
-    <section style="padding-top:12px">${S.goals.map(g => goalRow(g, true)).join('') || '<p class="mut" style="padding:8px 0 16px">Un objetivo puede ser un límite fijo o batir tu propia media. Puede incluir una app, varias o todo el móvil.</p>'}</section>
+    <section style="padding-top:12px">${S.goals.map(g => goalRow(g, true)).join('') || '<p class="mut" style="padding:8px 0 16px">Un objetivo puede ser un límite fijo o batir tu propia media. Puede medir el tiempo de una app, de varias o de todo el móvil, o cuántas veces lo desbloqueas.</p>'}</section>
     <section style="padding-top:12px">${newBtns()}</section>
     <section><h2>Avisos</h2>
       <button class="sw" role="switch" aria-checked="${S.notify && S.notifPerm}" data-act="notify"><span>Avisarme al 80 % y al superar el límite</span><em></em></button>
@@ -136,7 +141,7 @@ const V = {
       ${pc === null ? '' : `<div><div class="num">${pc === 0 ? 'Igual' : Math.abs(pc) + ' % ' + (pc < 0 ? 'menos' : 'más')}</div><span class="sm mut">que los ${range} días anteriores</span></div>`}</div>
       ${chart(ds, d => total(d), sel)}
       ${known.length < range ? `<p class="sm mut" style="margin-top:10px">Hay datos de ${plural(known.length, 'día', 'días')}. Android solo conserva los últimos; a partir de ahora Rato guarda los suyos.</p>` : ''}</section>
-    <section><div class="head"><h2>${sel === S.today ? 'Hoy' : long(sel)}</h2><b>${dur(total(sel))}</b></div>${appList(sel)}</section>`;
+    <section><div class="head"><h2>${sel === S.today ? 'Hoy' : long(sel)}</h2><b>${dur(total(sel))}</b></div>${day(sel) && day(sel).u ? `<p class="sm mut">${plural(day(sel).u, 'desbloqueo', 'desbloqueos')}</p>` : ''}${appList(sel)}</section>`;
   },
   app(p) {
     const ds = lastDays(14), a = avg(1, 7, [p]), t = day(S.today) && day(S.today).a[p] || [0, 0];
@@ -149,17 +154,18 @@ const V = {
     <section class="foot">${gs.length ? `<h2>Sus objetivos</h2>${gs.map(g => goalRow(g)).join('')}` : ''}${own ? '' : `<button class="btn" data-act="new" data-id="${esc(p)}">Poner un objetivo</button>`}</section>`;
   },
   goal() {
-    const f = form, whole = f.apps[0] === '*', a = f.apps.length ? avg(1, 7, f.apps) : null;
-    const beat = a ? Math.max(5 * M, Math.floor(a.ms * (100 - f.pct) / 100 / M) * M) : 0;
+    const f = form, u = unl(f), whole = f.apps[0] === '*', a = formAvg(), ready = u || f.apps.length;
+    const beat = !a ? 0 : u ? Math.max(5, Math.floor(Math.floor(a.ms) * (100 - f.pct) / 100)) : Math.max(5 * M, Math.floor(a.ms * (100 - f.pct) / 100 / M) * M);
     return `<header>${backBtn}<h1>${f.id ? 'Editar objetivo' : 'Nuevo objetivo'}</h1></header>
-    <section><button class="sw" role="switch" aria-checked="${whole}" data-act="whole"><span><b>Todo el móvil</b></span><em></em></button>
-      ${whole ? '' : `<button class="btn alt" data-go="pick">${f.apps.length ? 'Cambiar apps' : 'Elegir apps'}</button>${f.apps.length ? `<p style="margin-top:10px">${f.apps.map(p => esc(name(p))).join(', ')}</p>` : ''}`}
-      ${f.apps.length ? `<p class="mut" style="margin-top:10px">${a ? `Tu media de los últimos ${plural(a.n, 'día', 'días')}: <b>${dur(a.ms)}</b> al día.` : 'Todavía no hay días completos para calcular tu media.'}</p>` : ''}</section>
+    <section>${f.id ? '' : `<div class="seg" role="radiogroup" aria-label="Qué medir" style="margin-bottom:14px"><button role="radio" aria-checked="${!u}" data-act="metric" data-id="time">Tiempo de uso</button><button role="radio" aria-checked="${u}" data-act="metric" data-id="unlocks">Desbloqueos</button></div>`}
+      ${u ? '<p>Cuenta cada vez que desbloqueas el móvil.</p>' : `<button class="sw" role="switch" aria-checked="${whole}" data-act="whole"><span><b>Todo el móvil</b></span><em></em></button>
+      ${whole ? '' : `<button class="btn alt" data-go="pick">${f.apps.length ? 'Cambiar apps' : 'Elegir apps'}</button>${f.apps.length ? `<p style="margin-top:10px">${f.apps.map(p => esc(name(p))).join(', ')}</p>` : ''}`}`}
+      ${ready ? `<p class="mut" style="margin-top:10px">${a ? `Tu media de los últimos ${plural(a.n, 'día', 'días')}: <b>${amount(f, u ? Math.floor(a.ms) : a.ms)}</b> al día.` : 'Todavía no hay días completos para calcular tu media.'}</p>` : ''}</section>
     <section><label class="f" for="nm">Nombre</label><input class="inp" id="nm" maxlength="40" autocomplete="off" value="${esc(f.name)}" placeholder="Por ejemplo, Vídeo y redes"></section>
     <section><div class="seg" role="radiogroup" aria-label="Tipo de objetivo"><button role="radio" aria-checked="${f.mode === 'limit'}" data-act="mode" data-id="limit">Límite fijo</button><button role="radio" aria-checked="${f.mode === 'beat'}" data-act="mode" data-id="beat">Batir mi media</button></div>
-      ${f.mode === 'limit' ? `<div class="step"><button data-act="dec" aria-label="5 minutos menos">−</button><input id="min" type="number" inputmode="numeric" min="1" max="1440" value="${f.min}" aria-label="Minutos al día"><button data-act="inc" aria-label="5 minutos más">+</button></div><p class="mut" style="text-align:center;margin-top:8px" id="minl">${minLabel()}</p>`
-      : `<div class="seg" role="radiogroup" aria-label="Cuánto reducir" style="margin-top:14px">${[0, 10, 20, 30].map(n => `<button role="radio" aria-checked="${f.pct === n}" data-act="pct" data-id="${n}">${n ? '−' + n + ' %' : 'Igualar'}</button>`).join('')}</div><p class="mut" style="margin-top:12px">${a ? `Hoy serían <b>${dur(beat)}</b>. ` : ''}Se recalcula cada día con tus 7 días anteriores: si bajas, el límite baja contigo.</p>`}</section>
-    <section class="foot"><button class="btn" data-act="save"${f.apps.length ? '' : ' disabled'}>Guardar objetivo</button>${f.id ? `<button class="btn alt over" data-act="del">${f.sure ? 'Toca otra vez para eliminarlo' : 'Eliminar objetivo'}</button>` : ''}</section>`;
+      ${f.mode === 'limit' ? `<div class="step"><button data-act="dec" aria-label="5 menos">−</button><input id="min" type="number" inputmode="numeric" min="1" max="${maxOf()}" value="${f[key()]}" aria-label="${u ? 'Desbloqueos' : 'Minutos'} al día"><button data-act="inc" aria-label="5 más">+</button></div><p class="mut" style="text-align:center;margin-top:8px" id="minl">${minLabel()}</p>`
+      : `<div class="seg" role="radiogroup" aria-label="Cuánto reducir" style="margin-top:14px">${[0, 10, 20, 30].map(n => `<button role="radio" aria-checked="${f.pct === n}" data-act="pct" data-id="${n}">${n ? '−' + n + ' %' : 'Igualar'}</button>`).join('')}</div><p class="mut" style="margin-top:12px">${a ? `Hoy serían <b>${amount(f, beat)}</b>. ` : ''}Se recalcula cada día con tus 7 días anteriores: si bajas, el límite baja contigo.</p>`}</section>
+    <section class="foot"><button class="btn" data-act="save"${ready ? '' : ' disabled'}>Guardar objetivo</button>${f.id ? `<button class="btn alt over" data-act="del">${f.sure ? 'Toca otra vez para eliminarlo' : 'Eliminar objetivo'}</button>` : ''}</section>`;
   },
   pick() {
     const q = (form.q || '').toLowerCase(), a = {};
@@ -171,7 +177,9 @@ const V = {
   }
 };
 const backBtn = '<div><button class="back" data-act="back"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12.5 3.5L6 10l6.5 6.5"/></svg>Volver</button></div>';
-const minLabel = () => { const m = +form.min; return m >= 60 ? 'minutos al día, o sea ' + dur(m * M) : 'minutos al día'; };
+const key = () => unl(form) ? 'n' : 'min', maxOf = () => unl(form) ? 999 : 1440;
+const formAvg = () => unl(form) ? avgUnl(1, 7) : form.apps.length ? avg(1, 7, form.apps) : null;
+const minLabel = () => { if (unl(form)) return 'desbloqueos al día'; const m = +form.min; return m >= 60 ? 'minutos al día, o sea ' + dur(m * M) : 'minutos al día'; };
 const FUN = /youtube|instagram|musically|tiktok|facebook\.katana|twitter|threads|barcelona|reddit|twitch|netflix|snapchat|pinterest|disney|primevideo|avod/i;
 const preset = () => S.apps.filter(p => FUN.test(p) && !/music(?!ally)|studio|kids/i.test(p));
 const newBtns = () => `${!S.goals.length && preset().length ? `<button class="btn" data-act="preset">Limitar vídeo y redes</button><button class="btn alt" data-act="new">Otro objetivo</button>` : '<button class="btn" data-act="new">Nuevo objetivo</button>'}`;
@@ -205,11 +213,11 @@ const pop = () => { if (!stack.length) return false; stack.pop(); draw2(); retur
 const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2600); };
 const autoName = () => {
   if (form.named) return;
-  form.name = form.apps[0] === '*' ? 'Todo el móvil' : form.apps.length === 1 ? name(form.apps[0]) : form.apps.length && preset().length === form.apps.length && form.apps.every(p => preset().includes(p)) ? 'Vídeo y redes' : form.apps.slice(0, 2).map(name).join(' y ') + (form.apps.length > 2 ? ' y más' : '');
+  form.name = unl(form) ? 'Desbloqueos' : form.apps[0] === '*' ? 'Todo el móvil' : form.apps.length === 1 ? name(form.apps[0]) : form.apps.length && preset().length === form.apps.length && form.apps.every(p => preset().includes(p)) ? 'Vídeo y redes' : form.apps.slice(0, 2).map(name).join(' y ') + (form.apps.length > 2 ? ' y más' : '');
 };
-const suggest = () => { if (form.touched || form.id) return; const a = form.apps.length && avg(1, 7, form.apps); if (a) form.min = Math.max(5, Math.round(a.ms * .8 / M / 5) * 5); };
-const newForm = apps => { form = { apps, name: '', mode: 'limit', min: 30, pct: 10 }; autoName(); suggest(); push('goal'); };
-const setMin = v => { form.min = Math.min(1440, Math.max(1, v)); form.touched = 1; $('#min').value = form.min; $('#minl').textContent = minLabel(); };
+const suggest = () => { if (form.touched || form.id) return; const a = formAvg(); if (a && unl(form)) form.n = Math.max(5, Math.round(a.ms * .8 / 5) * 5); else if (a) form.min = Math.max(5, Math.round(a.ms * .8 / M / 5) * 5); };
+const newForm = apps => { form = { metric: 'time', apps, name: '', mode: 'limit', min: 30, n: 40, pct: 10 }; autoName(); suggest(); push('goal'); };
+const setMin = v => { const k = key(); form[k] = Math.min(maxOf(), Math.max(1, v)); form.touched = 1; $('#min').value = form[k]; $('#minl').textContent = minLabel(); };
 
 const ACT = {
   tab: id => { tab = id; sel = null; allApps = false; draw(); },
@@ -223,14 +231,16 @@ const ACT = {
   grant: () => A.openUsageAccess(), info: () => A.openAppInfo(),
   whole: () => { form.apps = form.apps[0] === '*' ? [] : ['*']; autoName(); suggest(); draw(1); },
   toggle: id => { const i = form.apps.indexOf(id); i < 0 ? form.apps.push(id) : form.apps.splice(i, 1); autoName(); suggest(); draw(1); },
+  metric: id => { form.metric = id; form.touched = 0; autoName(); suggest(); draw(1); },
   mode: id => { form.mode = id; draw(1); },
   pct: id => { form.pct = +id; draw(1); },
-  dec: () => setMin(+form.min % 5 ? Math.floor(form.min / 5) * 5 : form.min - 5),
-  inc: () => setMin(+form.min % 5 ? Math.ceil(form.min / 5) * 5 : +form.min + 5),
+  dec: () => { const v = +form[key()]; setMin(v % 5 ? Math.floor(v / 5) * 5 : v - 5); },
+  inc: () => { const v = +form[key()]; setMin(v % 5 ? Math.ceil(v / 5) * 5 : v + 5); },
   save: () => {
-    if (!form.apps.length) return;
+    if (!form.apps.length && !unl(form)) return;
     form.name = form.name.trim(); if (!form.name) { form.named = 0; autoName(); }
-    A.saveGoal(JSON.stringify({ id: form.id || '', name: form.name, apps: form.apps, mode: form.mode, min: Math.min(1440, Math.max(1, Math.round(+form.min) || 1)), pct: form.pct }));
+    const whole = (v, max) => Math.min(max, Math.max(1, Math.round(+v) || 1));
+    A.saveGoal(JSON.stringify({ metric: form.metric, n: whole(form.n, 999), id: form.id || '', name: form.name, apps: form.apps, mode: form.mode, min: whole(form.min, 1440), pct: form.pct }));
     pop(); toast('Objetivo guardado');
   },
   del: () => { if (!form.sure) { form.sure = 1; draw(1); return; } A.deleteGoal(form.id); pop(); toast('Objetivo eliminado'); }
@@ -239,13 +249,13 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
   const { act, go, id } = b.dataset;
   if (act) ACT[act](id);
-  else if (go === 'goal') { const g = S.goals.find(x => x.id === id); form = { id, name: g.name, named: 1, apps: g.apps.slice(), mode: g.mode, min: g.min || 30, pct: g.pct }; push('goal'); }
+  else if (go === 'goal') { const g = S.goals.find(x => x.id === id); form = { id, metric: g.metric, n: g.n || 40, name: g.name, named: 1, apps: g.apps.slice(), mode: g.mode, min: g.min || 30, pct: g.pct }; push('goal'); }
   else if (go) push(go, id);
 });
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'nm') { form.name = t.value; form.named = !!t.value; }
-  if (t.id === 'min') { form.min = t.value; form.touched = 1; $('#minl').textContent = minLabel(); }
+  if (t.id === 'min') { form[key()] = t.value; form.touched = 1; $('#minl').textContent = minLabel(); }
   if (t.id === 'q') { form.q = t.value; const c = document.createElement('div'); c.innerHTML = V.pick(); $('#plist').innerHTML = c.querySelector('#plist').innerHTML; loadIcons(); }
 });
 document.addEventListener('scroll', loadIcons, true);

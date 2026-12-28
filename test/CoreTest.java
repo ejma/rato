@@ -67,6 +67,18 @@ public class CoreTest {
         eq("no repite",Core.alerts(st,T).size(),0);
         eq("siguiente",Core.nextCheck(st,T,new HashSet<String>(Arrays.asList("yt"))),10*M+1500);
         Core.deleteGoal(st,"g1"); eq("borrado",st.getJSONArray("goals").length(),1); eq("sin más",Core.nextCheck(st,T,new HashSet<String>()),-1);
+        // desbloqueos: límite fijo, batir la media, avisos y rangos
+        JSONObject du=st.getJSONObject("days"); for(int i=1;i<=7;i++) du.getJSONObject(T.minusDays(i).toString()).put("u",50); du.getJSONObject(T.toString()).put("u",38);
+        Core.saveGoal(st,new JSONObject().put("name","Desbloqueos").put("metric","unlocks").put("mode","limit").put("n",45),T.minusDays(2),"u1");
+        v=Core.goalView(du,st.getJSONArray("goals").getJSONObject(1),T);
+        eq("unl",v.getJSONObject("today").getString("s")+v.getJSONObject("today").getLong("used")+"/"+v.getJSONObject("today").getLong("target"),"near38/45"); eq("unl pasado",v.getInt("done")+"/"+v.getInt("met"),"2/0");
+        al=Core.alerts(st,T); eq("unl aviso",al.size()+" "+al.get(0).title+" "+al.get(0).text,"1 Desbloqueos: quedan 7 Llevas 38 de 45 desbloqueos hoy.");
+        eq("unl espera",Core.nextCheck(st,T,new HashSet<String>()),5*M); du.getJSONObject(T.toString()).put("u",43); eq("unl espera corta",Core.nextCheck(st,T,new HashSet<String>()),2*M);
+        du.getJSONObject(T.toString()).put("u",45); eq("justo en el límite no es pasarse",Core.goalDay(du,st.getJSONArray("goals").getJSONObject(1),T,true).getString("s"),"near");
+        du.getJSONObject(T.toString()).put("u",46); eq("unl superado",Core.alerts(st,T).get(0).title,"Desbloqueos: límite superado");
+        Core.saveGoal(st,new JSONObject().put("id","u1").put("name","Desbloqueos").put("metric","unlocks").put("mode","beat").put("pct",10),T,"x");
+        v=Core.goalView(du,st.getJSONArray("goals").getJSONObject(1),T); eq("unl batir",v.getJSONObject("today").getLong("target"),45); eq("unl id",v.getString("metric"),"unlocks");
+        try{ Core.saveGoal(st,new JSONObject().put("name","x").put("metric","unlocks").put("mode","limit").put("n",0),T,"q"); throw new AssertionError("0 desbloqueos"); }catch(JSONException ok){ n++; }
         try{ Core.saveGoal(st,new JSONObject().put("name","x").put("apps",new JSONArray()),T,"q"); throw new AssertionError("vacío"); }catch(JSONException ok){ n++; }
         System.out.println(n+" comprobaciones correctas");
         demo(a[0]);
@@ -92,10 +104,11 @@ public class CoreTest {
         Core.saveGoal(st,new JSONObject().put("name","YouTube").put("apps",new JSONArray().put(P[0][0])).put("mode","limit").put("min",120),T.minusDays(6),"g1");
         Core.saveGoal(st,new JSONObject().put("name","Vídeo y redes").put("apps",new JSONArray().put(P[0][0]).put(P[1][0]).put(P[9][0])).put("mode","limit").put("min",110),T.minusDays(12),"g2");
         Core.saveGoal(st,new JSONObject().put("name","Todo el móvil").put("apps",new JSONArray().put("*")).put("mode","beat").put("pct",10),T.minusDays(20),"g3");
+        Core.saveGoal(st,new JSONObject().put("name","Desbloqueos").put("metric","unlocks").put("mode","limit").put("n",30),T.minusDays(6),"g4");
         st.put("notify",true);
         JSONObject v=Core.view(st,d,now,Z).put("perm",true).put("notifPerm",true); JSONArray ap=new JSONArray(); for(String[] p:P) ap.put(p[0]); v.put("apps",ap);
         Files.write(Paths.get(out),v.toString().getBytes("UTF-8"));
-        for(int i=0;i<3;i++){ JSONObject g=v.getJSONArray("goals").getJSONObject(i); System.out.println("  "+g.getString("name")+" "+g.getJSONObject("today")+" racha "+g.getInt("streak")+" mejor "+g.getInt("best")); }
+        for(int i=0;i<4;i++){ JSONObject g=v.getJSONArray("goals").getJSONObject(i); System.out.println("  "+g.getString("name")+" "+g.getJSONObject("today")+" racha "+g.getInt("streak")+" mejor "+g.getInt("best")); }
         System.out.println("  hoy "+Core.dur(Core.total(st.getJSONObject("days").getJSONObject("2026-12-28")))+", media a esta hora "+Core.dur(v.getLong("avgNow")));
     }
 }
